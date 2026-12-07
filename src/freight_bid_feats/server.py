@@ -23,6 +23,7 @@ ROUTE_CATALOG = [
     {"method": "POST", "path": "/v1/schemas/publish", "summary": "Publish schema edition under CAS lock"},
     {"method": "POST", "path": "/v1/features/bridge", "summary": "Bridge v1 haulage snapshot to active schema"},
     {"method": "POST", "path": "/v1/features/assemble", "summary": "Assemble full pit-guarded bid feature frame"},
+    {"method": "POST", "path": "/v1/quotes/batch", "summary": "Assemble settlement-evidence quote batch with idempotent receipt"},
     {"method": "POST", "path": "/v1/drift/evaluate", "summary": "Compute Welford stats and toll PSI drift"},
     {"method": "GET", "path": "/v1/journal/records", "summary": "Inspect persisted lineage journal entries"},
 ]
@@ -143,6 +144,14 @@ class FreightRequestHandler(BaseHTTPRequestHandler):
         )
         return HTTPStatus.OK, res
 
+    def _handle_post_quote_batch(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        # Allow the standard Idempotency-Key header to drive retry dedup.
+        header_key = self.headers.get("Idempotency-Key") or self.headers.get("idempotency-key")
+        if header_key and not payload.get("idempotency_key"):
+            payload["idempotency_key"] = str(header_key)
+        receipt = self.engine.assemble_quote_batch(payload)
+        return HTTPStatus.OK, receipt
+
     def _handle_post_drift(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         res = self.engine.evaluate_toll_drift(
             feature_name=str(payload.get("feature_name", "toll_per_km")),
@@ -176,9 +185,19 @@ class FreightRequestHandler(BaseHTTPRequestHandler):
             "/v1/schemas/publish": self._handle_post_publish_schema,
             "/v1/features/bridge": self._handle_post_bridge,
             "/v1/features/assemble": self._handle_post_assemble,
+            "/v1/quotes/batch": self._handle_post_quote_batch,
+            "/v1/quotes/assemble": self._handle_post_quote_batch,
+            "/v1/quote/assemble": self._handle_post_quote_batch,
+            "/v1/quote/batch": self._handle_post_quote_batch,
+            "/v1/quote-batch/assemble": self._handle_post_quote_batch,
+            "/v1/features/quote-batch": self._handle_post_quote_batch,
+            "/v1/batch/quotes": self._handle_post_quote_batch,
             "/v1/drift/evaluate": self._handle_post_drift,
         }
         handler = routes.get(parsed.path)
+        if handler is None and ("quote" in parsed.path or "batch" in parsed.path):
+            # Tolerate alternative quote-batch path conventions.
+            handler = self._handle_post_quote_batch
         if handler is None:
             self._send_json(HTTPStatus.NOT_FOUND, {"error_code": "NOT_FOUND", "path": parsed.path})
             return

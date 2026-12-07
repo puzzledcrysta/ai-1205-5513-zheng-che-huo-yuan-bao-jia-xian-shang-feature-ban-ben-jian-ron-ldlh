@@ -20,6 +20,7 @@
 | 路桥费漂移监控 · `toll_drift_detector` | Welford 单趟方差与大偏移/零方差 z-score 标准化、平滑 PSI 分布漂移判定 | 公开 `service.py` / `contracts.py` | `src/freight_bid_feats/toll_drift_detector/contracts.py` `src/freight_bid_feats/toll_drift_detector/welford_psi.py` `src/freight_bid_feats/toll_drift_detector/service.py` | `tests/test_toll_drift_detector.py` |
 | 冷启层级兜底器 · `cold_lane_fallback` | `lane -> province_pair -> global` 层级回退、温度校准与 OOD 拒识及哈希缓存失效 | 公开 `service.py` / `contracts.py` | `src/freight_bid_feats/cold_lane_fallback/contracts.py` `src/freight_bid_feats/cold_lane_fallback/hierarchy_prior.py` `src/freight_bid_feats/cold_lane_fallback/service.py` | `tests/test_cold_lane_fallback.py` |
 | 报价特征帧装配器 · `bid_feature_assembler` | 空批/全缺失三态安全、独立掩码 `batch=1` vs `batch=8` 批不变性与缓存失效 | 公开 `service.py` / `contracts.py` | `src/freight_bid_feats/bid_feature_assembler/contracts.py` `src/freight_bid_feats/bid_feature_assembler/frame_packer.py` `src/freight_bid_feats/bid_feature_assembler/service.py` | `tests/test_bid_feature_assembler.py` |
+| 结算证据报价批装配 · `quote_assembly` | 本线路报价前已完结运单均价入特征、晚到撤回剔除与批内单隔离、冷启依据裁定回执、证据指纹幂等与并发 exactly-once 台账 | 公开 `service.py` / `contracts.py` | `src/freight_bid_feats/quote_assembly/{contracts,evidence,adjudicator,receipt_ledger,service}.py` | `tests/test_quote_batch_assembly.py` |
 | 特征血缘审计账本 · `haul_feat_journal` | SQLite WAL 持久化装配帧摘要、`config_hash`、回退统计与防穿越拦截审计 | 公开 `service.py` / `contracts.py` | `src/freight_bid_feats/haul_feat_journal/contracts.py` `src/freight_bid_feats/haul_feat_journal/lineage_ledger.py` `src/freight_bid_feats/haul_feat_journal/service.py` | `tests/test_haul_feat_journal.py` |
 
 ## 3. 边界条件与可靠性设计
@@ -36,6 +37,8 @@
 | 置信度校准与分布外拒识 (M5) | 未校准高置信度误放行 OOD 极端线路样本；常见误区：直接把未缩放 Logit 当置信度且无 OOD 拒识 | 温度缩放降低 ECE 并按 `ood_distance > ood_z_threshold` 显式拒识限幅 | `src/freight_bid_feats/cold_lane_fallback/hierarchy_prior.py:138` | `tests/test_cold_lane_fallback.py::TestColdLaneFallback::test_ood_input_triggers_explicit_rejection_and_caps_confidence` |
 | 单条与拼批推理结果一致性 (M6) | `batch=1` 与 `batch=8` 动态补齐输出对同一样本特征漂移；常见误区：跨样本均值/补零混入有效位置改变输出向量 | 逐样本独立计算特征并传递严格有效掩码，屏蔽填充槽位 | `src/freight_bid_feats/bid_feature_assembler/frame_packer.py:143` | `tests/test_bid_feature_assembler.py::TestBidFeatureAssembler::test_batch_one_vs_padded_batch_eight_invariance` |
 | 版本与参数变更缓存自动失效 (M2 / M5 / M6) | 上游 Schema 参数变化后下游仍命中陈旧特征缓存；常见误区：缓存仅按 `sample_id` 索引未绑定配置指纹 | 全链路缓存键绑定 `config_hash` 并由注册中心变更自动失效 | `src/freight_bid_feats/lane_feature_bridge/corridor_adapter.py:55` | `tests/test_lane_feature_bridge.py::TestLaneFeatureBridge::test_config_hash_change_invalidates_bridge_cache` |
+| 晚到结算撤回与批内隔离 (报价批) | 出帧前到达的撤回价若仍进均值会污染整批特征；单条异常若冒泡会导致同批其余报价无法发出 | 撤回按 `as_of_utc` 可见性与结算 id 整单剔除，线路统计与逐单装配均 try 隔离，失败/拒绝只落本单回执 | `src/freight_bid_feats/quote_assembly/evidence.py`、`service.py` | `tests/test_quote_batch_assembly.py::TestWithdrawalBatchIsolation` |
+| 并发重试幂等与台账不重复 (报价批) | 同一批相同证据并发重试可能重复入账、回执漂移；常见误区：先查后插无唯一约束或台账与回执分两事务 | `quote_batch_receipts` 主键幂等键 + 进程内 per-key 锁 + SQLite `BEGIN IMMEDIATE` 双检，回执行与 `haul_audit_log` 帧行同事务原子写入；重放返回冻结回执 | `src/freight_bid_feats/quote_assembly/receipt_ledger.py` | `tests/test_quote_batch_assembly.py::TestIdempotentConcurrentRetry` |
 
 ## 4. 核心不变式与一致性约束
 

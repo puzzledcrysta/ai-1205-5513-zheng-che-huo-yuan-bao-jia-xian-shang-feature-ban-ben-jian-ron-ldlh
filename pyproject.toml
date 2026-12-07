@@ -11,3 +11,7 @@ dependencies = []
 
 [project.scripts]
 freight-bid-feats = "freight_bid_feats.cli:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,72 @@
+{
+  "batch_id": "QB-DEMO-20260615-001",
+  "idempotency_key": "qb-demo-20260615-001-evidence-v1",
+  "quote_ts_utc": "2026-06-15T08:00:00Z",
+  "as_of_utc": "2026-06-15T09:30:00Z",
+  "min_lane_history_samples": 1,
+  "bids": [
+    {
+      "bid_id": "QB-BID-SZ-01",
+      "lane_code": "SH-SZ-01",
+      "province_pair": "SH-GD",
+      "request_ts_utc": "2026-06-15T08:00:00Z",
+      "schema_version": "v1",
+      "distance_km": 1420.0,
+      "cargo_tons": 24.0,
+      "axle_count": 6,
+      "estimated_toll_yuan": 1750.0
+    },
+    {
+      "bid_id": "QB-BID-SZ-02",
+      "lane_code": "SH-SZ-01",
+      "province_pair": "SH-GD",
+      "request_ts_utc": "2026-06-15T08:05:00Z",
+      "schema_version": "v1",
+      "distance_km": 1400.0,
+      "cargo_tons": 25.0,
+      "axle_count": 6,
+      "estimated_toll_yuan": 1720.0
+    },
+    {
+      "bid_id": "QB-BID-HZ-COLD",
+      "lane_code": "NEW-SH-HZ-77",
+      "province_pair": "SH-GD",
+      "request_ts_utc": "2026-06-15T08:10:00Z",
+      "schema_version": "v2",
+      "distance_km": 520.0,
+      "cargo_tons": 18.0,
+      "axle_count": 4,
+      "estimated_toll_yuan": 600.0
+    },
+    {
+      "bid_id": "QB-BID-XJ-OOD",
+      "lane_code": "NEW-XJ-09",
+      "province_pair": "XJ-QH",
+      "request_ts_utc": "2026-06-15T08:15:00Z",
+      "schema_version": "v1",
+      "distance_km": 3200.0,
+      "cargo_tons": 32.0,
+      "axle_count": 6,
+      "estimated_toll_yuan": 24000.0
+    }
+  ],
+  "settlements": [
+    {"settlement_id": "ST-SZ-101", "lane_code": "SH-SZ-01", "status": "completed", "completed_at_utc": "2026-06-10T10:00:00Z", "settled_amount_yuan": 6400.0, "distance_km": 1420.0},
+    {"settlement_id": "ST-SZ-102", "lane_code": "SH-SZ-01", "status": "已完结", "completed_at_utc": "2026-06-11T10:00:00Z", "settled_amount_yuan": 6600.0, "distance_km": 1420.0},
+    {"settlement_id": "ST-SZ-103", "lane_code": "SH-SZ-01", "status": "settled", "completed_at_utc": "2026-06-12T10:00:00Z", "settled_amount_yuan": 6800.0, "distance_km": 1420.0},
+    {"settlement_id": "ST-SZ-104", "lane_code": "SH-SZ-01", "status": "completed", "completed_at_utc": "2026-06-13T10:00:00Z", "settled_amount_yuan": 6500.0, "distance_km": 1420.0},
+    {"settlement_id": "ST-SZ-105", "lane_code": "SH-SZ-01", "status": "completed", "completed_at_utc": "2026-06-14T10:00:00Z", "settled_amount_yuan": 6700.0, "distance_km": 1420.0},
+    {"settlement_id": "ST-SZ-106", "lane_code": "SH-SZ-01", "status": "completed", "completed_at_utc": "2026-06-15T10:00:00Z", "settled_amount_yuan": 7000.0, "distance_km": 1420.0, "note": "报价时点之后才完结，必须排除"},
+    {"settlement_id": "ST-SZ-107", "lane_code": "SH-SZ-01", "status": "in_transit", "completed_at_utc": "2026-06-16T10:00:00Z", "settled_amount_yuan": 7200.0, "distance_km": 1420.0, "note": "仍在途，非已完结"},
+    {"settlement_id": "ST-SZ-108", "lane_code": "SH-SZ-01", "status": "completed", "completed_at_utc": "2026-06-12T12:00:00Z", "settled_amount_yuan": 99999.0, "distance_km": 1420.0, "note": "晚到结算撤回对应的异常价"},
+    {"settlement_id": "ST-OTHER-001", "lane_code": "SH-BJ-05", "status": "completed", "completed_at_utc": "2026-06-14T09:00:00Z", "settled_amount_yuan": 5200.0, "distance_km": 1300.0, "note": "其他线路不得进入本线路均价"},
+    {"settlement_id": "ST-HZ-201", "lane_code": "NEW-SH-HZ-77", "status": "completed", "completed_at_utc": "2026-06-13T09:00:00Z", "settled_amount_yuan": 2400.0, "distance_km": 520.0, "note": "唯一历史价随后被撤回，触发省对冷启"},
+    {"settlement_id": "ST-XJ-301", "lane_code": "NEW-XJ-09", "status": "completed", "completed_at_utc": "2026-06-14T09:00:00Z", "settled_amount_yuan": 18000.0, "distance_km": 3200.0, "note": "唯一历史价随后被撤回，触发全局冷启与OOD裁定"}
+  ],
+  "withdrawals": [
+    {"withdrawal_id": "WD-SZ-108", "settlement_id": "ST-SZ-108", "withdrawn_at_utc": "2026-06-15T09:10:00Z", "reason": "结算复核发现异常价，晚到撤回（出帧前到达）"},
+    {"withdrawal_id": "WD-HZ-201", "settlement_id": "ST-HZ-201", "withdrawn_at_utc": "2026-06-15T09:05:00Z", "reason": "结算撤回"},
+    {"withdrawal_id": "WD-XJ-301", "settlement_id": "ST-XJ-301", "withdrawn_at_utc": "2026-06-15T09:20:00Z", "reason": "结算撤回"},
+    {"withdrawal_id": "WD-ORPHAN-999", "settlement_id": "ST-UNKNOWN-404", "withdrawn_at_utc": "2026-06-15T09:25:00Z", "reason": "指向不存在结算单的撤回，仅审计不计价"}
+  ]
+}

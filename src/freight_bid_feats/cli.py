@@ -168,6 +168,25 @@ def cmd_assemble_frame(args: argparse.Namespace) -> dict[str, Any]:
     return _run_with_engine(args.db_path, _exec)
 
 
+def cmd_quote_batch(args: argparse.Namespace) -> dict[str, Any]:
+    """Assemble a settlement-evidence quote batch and print the idempotent receipt."""
+    sample_file = _default_project_root() / "sample_data" / "quote_batch_evidence.json"
+    input_path = Path(args.input_json) if args.input_json else sample_file
+    payload = read_json_file(input_path)
+
+    def _exec(engine: FreightFeatureEngine) -> dict[str, Any]:
+        receipt = engine.assemble_quote_batch(payload)
+        return {
+            "mode": "quote-batch",
+            "input": str(input_path),
+            "wal_mode": engine.storage.wal_mode_status(),
+            "receipt": receipt,
+            "journal_summary": engine.journal.summary().to_dict(),
+        }
+
+    return _run_with_engine(args.db_path, _exec)
+
+
 def cmd_inspect_drift(args: argparse.Namespace) -> dict[str, Any]:
     baseline = [float(x) for x in args.baseline.split(",") if x.strip()]
     current = [float(x) for x in args.current.split(",") if x.strip()]
@@ -206,6 +225,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_asm.add_argument("--request-id", default="CLI-ASM-01")
     p_asm.add_argument("--pad-to", type=int, default=None)
     p_asm.set_defaults(func=cmd_assemble_frame)
+
+    p_qb = sub.add_parser(
+        "quote-batch",
+        help="Assemble settlement-evidence quote batch (lane average, withdrawal exclusion, cold-start receipt, idempotent)",
+    )
+    p_qb.add_argument(
+        "--input-json",
+        default=None,
+        help="Quote batch JSON (defaults to sample_data/quote_batch_evidence.json)",
+    )
+    p_qb.set_defaults(func=cmd_quote_batch)
 
     p_drf = sub.add_parser("inspect-drift", help="Evaluate Welford z-score and PSI drift")
     p_drf.add_argument("--feature", default="toll_per_km")

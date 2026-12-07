@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import datetime, timezone
 
 from freight_bid_feats.bid_feature_assembler.contracts import AssembledBidFrame
@@ -23,32 +24,41 @@ class HaulLineageLedger:
     def __init__(self, storage: FreightSqliteStorage) -> None:
         self._storage = storage
 
-    def append_frame(self, frame: AssembledBidFrame) -> HaulJournalEntry:
-        created_at = _now_utc_z()
+    def append_frame_on_conn(
+        self,
+        conn: sqlite3.Connection,
+        frame: AssembledBidFrame,
+        created_at: str | None = None,
+    ) -> HaulJournalEntry:
+        """Insert the audit row on a caller-managed connection/transaction.
+
+        Lets the quote-batch idempotency ledger commit the receipt claim and
+        the lineage entry atomically (exactly-once台账).
+        """
+        created_at = created_at or _now_utc_z()
         payload_text = json.dumps(frame.to_dict(), sort_keys=True, ensure_ascii=False)
-        with self._storage.write_tx() as conn:
-            cursor = conn.execute(
-                """
-                INSERT INTO haul_audit_log (
-                    request_id, edition_id, config_hash, frame_digest,
-                    batch_size, fallback_count, leakage_rejected,
-                    status_code, payload_json, created_at_utc
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    frame.request_id,
-                    frame.edition_id,
-                    frame.config_hash,
-                    frame.frame_digest,
-                    frame.valid_sample_count,
-                    frame.fallback_count,
-                    frame.leakage_rejected_count,
-                    frame.status_code,
-                    payload_text,
-                    created_at,
-                ),
-            )
-            audit_id = int(cursor.lastrowid or 0)
+        cursor = conn.execute(
+            """
+            INSERT INTO haul_audit_log (
+                request_id, edition_id, config_hash, frame_digest,
+                batch_size, fallback_count, leakage_rejected,
+                status_code, payload_json, created_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                frame.request_id,
+                frame.edition_id,
+                frame.config_hash,
+                frame.frame_digest,
+                frame.valid_sample_count,
+                frame.fallback_count,
+                frame.leakage_rejected_count,
+                frame.status_code,
+                payload_text,
+                created_at,
+            ),
+        )
+        audit_id = int(cursor.lastrowid or 0)
         return HaulJournalEntry(
             audit_id=audit_id,
             request_id=frame.request_id,
@@ -61,6 +71,10 @@ class HaulLineageLedger:
             status_code=frame.status_code,
             created_at_utc=created_at,
         )
+
+    def append_frame(self, frame: AssembledBidFrame) -> HaulJournalEntry:
+        with self._storage.write_tx() as conn:
+            return self.append_frame_on_conn(conn, frame)
 
     def fetch_recent(self, limit: int = 20, config_hash: str | None = None) -> list[HaulJournalEntry]:
         safe_limit = max(1, min(int(limit), 200))

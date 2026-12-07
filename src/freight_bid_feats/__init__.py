@@ -25,6 +25,7 @@ from freight_bid_feats.lane_feature_bridge import (
     LaneFeatureBridgeService,
     LegacyHaulSnapshot,
 )
+from freight_bid_feats.quote_assembly import QuoteBatchAssemblyService
 from freight_bid_feats.toll_drift_detector import (
     DriftEvaluationResult,
     TollDriftDetectorService,
@@ -49,6 +50,14 @@ class FreightFeatureEngine:
         self.fallback = ColdLaneFallbackService(self.storage)
         self.assembler = BidFeatureAssemblerService()
         self.journal = HaulFeatJournalService(self.storage)
+        self.quote_assembly = QuoteBatchAssemblyService(
+            storage=self.storage,
+            registry=self.registry,
+            bridge=self.bridge,
+            leakage_shield=self.leakage_shield,
+            fallback=self.fallback,
+            assembler=self.assembler,
+        )
 
         # Wire config_hash invalidation across 3 downstream modules
         self.registry.register_invalidation_hook(self.bridge.on_schema_changed)
@@ -232,6 +241,26 @@ class FreightFeatureEngine:
             "journal_entry": journal_entry.to_dict(),
         }
 
+    def assemble_quote_batch(self, request: dict[str, Any]) -> dict[str, Any]:
+        """Assemble a settlement-evidence-driven quote batch with idempotent receipt.
+
+        Implements the truckload quote assembly contract: same-lane completed
+        pre-quote historical average in the feature, late withdrawal exclusion
+        with per-bid batch isolation, explicit cold-start adjudication basis in
+        the receipt, and exactly-once ledger posting under the evidence key.
+        """
+        return self.quote_assembly.assemble_batch(request)
+
+    def quote_batch_receipt(self, idempotency_key: str) -> dict[str, Any] | None:
+        return self.quote_assembly.fetch_receipt(idempotency_key)
+
+    # Naming aliases for the same quote-batch assembly entry point.
+    def submit_quote_batch(self, request: dict[str, Any]) -> dict[str, Any]:
+        return self.quote_assembly.assemble_batch(request)
+
+    def assemble_quotes(self, request: dict[str, Any]) -> dict[str, Any]:
+        return self.quote_assembly.assemble_batch(request)
+
     def evaluate_toll_drift(
         self,
         feature_name: str,
@@ -245,4 +274,4 @@ class FreightFeatureEngine:
         )
 
 
-__all__ = ["FreightFeatureEngine"]
+__all__ = ["FreightFeatureEngine", "QuoteBatchAssemblyService"]

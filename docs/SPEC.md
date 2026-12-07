@@ -33,3 +33,20 @@
 | `SCHEMA_WINDOW_OVERLAP` | 新版 UTC `[valid_from, valid_until)` 与现存版本相交 | 拒绝发布并返回冲突版本列表 |
 | `STALE_REVISION_CONFLICT` | `expected_revision` 与当前数据库游标不匹配 | SQLite `BEGIN IMMEDIATE` 事务回滚，返回 HTTP 409 |
 | `OOD_REJECTED_*` | `ood_distance > ood_z_threshold` | 标记拒识并下调校准置信度 |
+| `HISTORICAL_LANE_AVERAGE` | 本线路合格（已完结、报价前、未撤回）运单 ≥ `min_lane_history_samples`（默认 1） | 历史均价折合元/km 写入第 6 槽 `lane_prior_rate`，掩码置 1，回执载明均价与过滤计数 |
+| `COLD_START_PROVINCE_PAIR` / `COLD_START_GLOBAL` / `COLD_START_LANE_PRIOR` | 线路合格历史不足，层级回退命中对应先验 | 以冷启先验填充第 6 槽，回执 `basis_description` 写清层级、key、样本量/置信度与原因码 |
+| `COLD_START_*_OOD_REJECTED` | 冷启依据同时触发 OOD 门限 | 帧照常交付但 `ood_rejected=true`、置信度限幅 ≤0.25，回执提示模型降权 |
+| `COLD_START_DENIED_NO_BASIS` | 请求策略 `cold_start_enabled=false` 且历史不足 | 该单不出帧（`FRAME_DENIED`），同批其余单照常装配，批状态 `PARTIAL` |
+| `BID_PROCESSING_FAILED` | 单条报价输入不可处理（如非法数值） | 异常隔离为该单失败回执，不中断整批；批状态 `PARTIAL` |
+| `IDEMPOTENCY_KEY_CONFLICT` | 同一 `idempotency_key` 携带不同证据摘要 | HTTP 409；不写入任何新台账 |
+
+## 4. 结算证据报价批契约 (`quote_assembly`)
+
+- **请求**（`POST /v1/quotes/batch` 或 `FreightFeatureEngine.assemble_quote_batch`）：
+  - 批级：`batch_id`、`quote_ts_utc`（报价截止，缺省取最早 bid 时间/出帧时钟）、`as_of_utc`（出帧证据可见时钟，缺省为服务当前 UTC）、`idempotency_key`（亦可由 `Idempotency-Key` 头传入；缺省取请求体规范化 SHA-256）、`min_lane_history_samples`（默认 1）、`cold_start_enabled`（默认 true）、`pad_to_batch`。
+  - `bids[]`：与 `LegacyHaulSnapshot` 同构（`bid_id` 兼作 `sample_id`、`lane_code`、`province_pair`、时间戳、里程/吨位/轴数/路桥费）。
+  - `settlements[]`：`settlement_id`（兼容 `waybill_id/event_id`）、`lane_code`、`status`（`completed/settled/closed/finished/已完结/已结算…` 与 `in_transit/pending/已取消…`）、`completed_at_utc`（兼容 `finished_at_utc/event_ts_utc`）、`settled_amount_yuan`（兼容 `settled_rate_yuan/amount_yuan`）、可选 `distance_km`。
+  - `withdrawals[]`：`withdrawal_id`、`settlement_id`（指向被撤回结算）、`withdrawn_at_utc`（兼容 `arrived_at_utc/created_at_utc`）、`reason`。
+- **历史均价口径**：对每个 bid 线路，仅保留 `lane_code` 精确相等、状态已完结（或 `is_completed=true`）、`completed_at_utc < quote_ts_utc`（严格半开，等号排除）、价格为有限正数的结算；`withdrawn_at_utc <= as_of_utc` 的撤回所指结算整单剔除（晚到撤回在出帧前可见即生效；晚于 `as_of_utc` 的撤回本批不可见）。均价 `average_price_yuan = mean(金额)`；特征槽 `lane_prior_rate` 使用 `mean(金额/距离)`（每单距离可用时）或 `均价 / 该批该线路首单里程`。
+- **回执 `QuoteBatchReceipt`**：`receipt_status`（`BATCH_RECEIPT_ISSUED/PARTIAL/EMPTY/FAILED`）、`frame`（完整 `AssembledBidFrame`）、`frame_digest`、`bid_receipts[]`（每单 `status/basis_code/basis_description/historical_average_price_yuan/historical_sample_count/cold_start/feature_row/error_*`）、`lane_price_stats[]`（含各排除计数与合格 id）、`withdrawal_audit`（可见/不可见/孤儿撤回）、`counts`、`journal_entry`、`idempotency_key`、`evidence_digest`。
+- **幂等与台账**：`quote_batch_receipts.idempotency_key` 为主键；首请求在单个 `BEGIN IMMEDIATE` 事务内同写回执行与 `haul_audit_log` 帧行（原子 exactly-once）。并发重试命中同一 key+证据时返回已持久化回执（深相等），台账计数恒为 1；同 key 不同证据返回 `IDEMPOTENCY_KEY_CONFLICT`（HTTP 409）。
